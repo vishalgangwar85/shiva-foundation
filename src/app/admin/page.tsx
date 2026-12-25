@@ -24,11 +24,13 @@ export default function AdminPortalPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
+  const apiBase = process.env.NEXT_PUBLIC_API_URL || "";
+
   async function loadInquiries(div: Division = filter) {
     setLoading(true);
     setError("");
     try {
-      const res = await fetch(`/api/inquiries?division=${div}`, {
+      const res = await fetch(`${apiBase}/api/inquiries?division=${div}`, {
         headers: { "x-admin-key": adminKey },
       });
       const data = await res.json();
@@ -48,7 +50,7 @@ export default function AdminPortalPage() {
 
   async function updateStatus(id: string, status: InquiryStatus) {
     try {
-      const res = await fetch("/api/inquiries", {
+      const res = await fetch(`${apiBase}/api/inquiries`, {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
