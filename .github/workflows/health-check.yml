@@ -1,0 +1,31 @@
+name: Daily Health Check
+
+on:
+  schedule:
+    # Daily at 09:00 AM IST (03:30 UTC)
+    - cron: "30 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  health:
+    name: Check Live API & Frontend
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Shiva Foundation Render API health
+        run: |
+          # Allow time for Render cold starts
+          body="$(curl -sfS --retry 2 --retry-delay 10 --max-time 60 https://shiva-foundation.onrender.com/api/health)"
+          echo "$body" | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          assert data.get("ok") is True, f"Unexpected API response: {data}"
+          print("Shiva Foundation API healthy.")
+          '
+
+      - name: Check Shiva Foundation Netlify frontend
+        run: |
+          curl -sfSI --retry 2 --retry-delay 5 --max-time 30 https://shivafoundation.netlify.app | head -n 10
+          echo "Shiva Foundation frontend healthy."
