@@ -1,6 +1,14 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
+import { buildCorsHeaders } from "@/lib/http";
 
-export async function GET() {
+export async function OPTIONS(req: NextRequest) {
+  return new NextResponse(null, {
+    status: 204,
+    headers: buildCorsHeaders(req.headers.get("origin"), undefined, "GET, OPTIONS"),
+  });
+}
+
+export async function GET(req: NextRequest) {
   return NextResponse.json(
     {
       ok: true,
@@ -8,9 +16,11 @@ export async function GET() {
       timestamp: new Date().toISOString(),
     },
     {
-      headers: {
-        "Access-Control-Allow-Origin": process.env.ALLOWED_ORIGIN || "*",
-      },
+      headers: buildCorsHeaders(
+        req.headers.get("origin"),
+        undefined,
+        "GET, OPTIONS"
+      ),
     }
   );
 }

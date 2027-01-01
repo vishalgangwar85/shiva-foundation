@@ -17,11 +17,12 @@ interface Inquiry {
 }
 
 export default function AdminPortalPage() {
-  const [adminKey, setAdminKey] = useState("shiva-admin-2026");
+  const [adminKey, setAdminKey] = useState("");
   const [authenticated, setAuthenticated] = useState(false);
   const [inquiries, setInquiries] = useState<Inquiry[]>([]);
   const [filter, setFilter] = useState<Division>("all");
   const [loading, setLoading] = useState(false);
+  const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [error, setError] = useState("");
 
   const apiBase = process.env.NEXT_PUBLIC_API_URL || "";
@@ -30,10 +31,13 @@ export default function AdminPortalPage() {
     setLoading(true);
     setError("");
     try {
-      const res = await fetch(`${apiBase}/api/inquiries?division=${div}`, {
-        headers: { "x-admin-key": adminKey },
-      });
-      const data = await res.json();
+      const res = await fetch(
+        `${apiBase}/api/inquiries?division=${encodeURIComponent(div)}`,
+        {
+          headers: { "x-admin-key": adminKey },
+        }
+      );
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error || "Invalid admin passkey.");
         setAuthenticated(false);
@@ -49,6 +53,8 @@ export default function AdminPortalPage() {
   }
 
   async function updateStatus(id: string, status: InquiryStatus) {
+    setUpdatingId(id);
+    setError("");
     try {
       const res = await fetch(`${apiBase}/api/inquiries`, {
         method: "PATCH",
@@ -58,14 +64,27 @@ export default function AdminPortalPage() {
         },
         body: JSON.stringify({ id, status }),
       });
-      if (res.ok) {
-        setInquiries((prev) =>
-          prev.map((item) => (item.id === id ? { ...item, status } : item))
-        );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error || "Failed to update inquiry status.");
+        return;
       }
+      setInquiries((prev) =>
+        prev.map((item) => (item.id === id ? { ...item, status } : item))
+      );
     } catch {
-      // ignore
+      setError("Network error while updating inquiry status.");
+    } finally {
+      setUpdatingId(null);
     }
+  }
+
+  function handleSignOut() {
+    setAuthenticated(false);
+    setAdminKey("");
+    setInquiries([]);
+    setFilter("all");
+    setError("");
   }
 
   return (
@@ -82,12 +101,23 @@ export default function AdminPortalPage() {
               Shiva Foundation • Admin Portal
             </span>
           </div>
-          <Link
-            href="/"
-            className="text-xs font-semibold uppercase tracking-wider text-[#d4af37] hover:text-[#e6c96c]"
-          >
-            &larr; Back to Website
-          </Link>
+          <div className="flex items-center gap-4">
+            {authenticated && (
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="text-xs font-semibold uppercase tracking-wider text-[#9ca3af] hover:text-white"
+              >
+                Sign Out
+              </button>
+            )}
+            <Link
+              href="/"
+              className="text-xs font-semibold uppercase tracking-wider text-[#d4af37] hover:text-[#e6c96c]"
+            >
+              &larr; Back to Website
+            </Link>
+          </div>
         </div>
       </header>
 
@@ -111,13 +141,20 @@ export default function AdminPortalPage() {
               }}
               className="space-y-4"
             >
-              <input
-                type="password"
-                value={adminKey}
-                onChange={(e) => setAdminKey(e.target.value)}
-                placeholder="Admin Passkey"
-                className="w-full px-3.5 py-2.5 rounded-md bg-[#080b10] border border-white/10 text-sm text-white focus:outline-none focus:border-[#d4af37]"
-              />
+              <div>
+                <label htmlFor="admin-passkey" className="sr-only">
+                  Admin Passkey
+                </label>
+                <input
+                  id="admin-passkey"
+                  type="password"
+                  value={adminKey}
+                  onChange={(e) => setAdminKey(e.target.value)}
+                  placeholder="Admin Passkey"
+                  required
+                  className="w-full px-3.5 py-2.5 rounded-md bg-[#080b10] border border-white/10 text-sm text-white focus:outline-none focus:border-[#d4af37]"
+                />
+              </div>
               <button
                 type="submit"
                 disabled={loading}
@@ -127,11 +164,21 @@ export default function AdminPortalPage() {
               </button>
             </form>
             {error && (
-              <p className="mt-4 text-xs text-red-400">{error}</p>
+              <p role="alert" className="mt-4 text-xs text-red-400">
+                {error}
+              </p>
             )}
           </div>
         ) : (
           <div className="space-y-6">
+            {error && (
+              <div
+                role="alert"
+                className="rounded-lg border border-red-500/40 bg-red-950/30 px-4 py-3 text-xs text-red-300"
+              >
+                {error}
+              </div>
+            )}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <h1 className="font-display text-2xl sm:text-3xl text-white">
@@ -208,11 +255,13 @@ export default function AdminPortalPage() {
 
                     <div className="flex items-center gap-2 shrink-0">
                       <select
+                        aria-label={`Status for inquiry ${item.id}`}
+                        disabled={updatingId === item.id}
                         value={item.status}
                         onChange={(e) =>
                           updateStatus(item.id, e.target.value as InquiryStatus)
                         }
-                        className="px-3 py-1.5 rounded-md bg-[#080b10] border border-white/15 text-xs text-white focus:outline-none focus:border-[#d4af37]"
+                        className="px-3 py-1.5 rounded-md bg-[#080b10] border border-white/15 text-xs text-white focus:outline-none focus:border-[#d4af37] disabled:opacity-50"
                       >
                         <option value="new">New</option>
                         <option value="reviewed">Reviewed</option>

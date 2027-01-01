@@ -1,113 +1,132 @@
 import { NextRequest, NextResponse } from "next/server";
+import { buildCorsHeaders, verifyAdminKey } from "@/lib/http";
 import {
   createInquiry,
+  isValidDivision,
+  isValidStatus,
   listInquiries,
   updateInquiryStatus,
-  type Division,
-  type InquiryStatus,
+  validateCreateInquiryInput,
 } from "@/lib/inquiries";
 
-const VALID_DIVISIONS: Division[] = ["tech", "realestate", "ngo", "seminar"];
-const VALID_STATUSES: InquiryStatus[] = [
-  "new",
-  "reviewed",
-  "scheduled",
-  "closed",
-];
-
-function corsHeaders() {
-  const origin = process.env.ALLOWED_ORIGIN || "*";
-  return {
-    "Access-Control-Allow-Origin": origin,
-    "Access-Control-Allow-Methods": "GET, POST, PATCH, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, x-admin-key",
-  };
+function getHeaders(req: NextRequest) {
+  return buildCorsHeaders(req.headers.get("origin"));
 }
 
-function isAuthorized(req: NextRequest): boolean {
-  const expected = process.env.ADMIN_KEY || "shiva-admin-2026";
-  const provided = req.headers.get("x-admin-key") || "";
-  return provided === expected;
+function checkAuth(req: NextRequest): NextResponse | null {
+  const status = verifyAdminKey(req.headers.get("x-admin-key"));
+  if (status === "unconfigured") {
+    return NextResponse.json(
+      { error: "Admin access is not configured on the server." },
+      { status: 503, headers: getHeaders(req) }
+    );
+  }
+  if (status === "invalid") {
+    return NextResponse.json(
+      { error: "Unauthorized" },
+      { status: 401, headers: getHeaders(req) }
+    );
+  }
+  return null;
 }
 
-export async function OPTIONS() {
-  return new NextResponse(null, { status: 204, headers: corsHeaders() });
+export async function OPTIONS(req: NextRequest) {
+  return new NextResponse(null, { status: 204, headers: getHeaders(req) });
 }
 
 export async function GET(req: NextRequest) {
-  if (!isAuthorized(req)) {
+  const authError = checkAuth(req);
+  if (authError) return authError;
+
+  const division = req.nextUrl.searchParams.get("division") || "all";
+  if (division !== "all" && !isValidDivision(division)) {
     return NextResponse.json(
-      { error: "Unauthorized" },
-      { status: 401, headers: corsHeaders() }
+      { error: "Invalid division filter." },
+      { status: 400, headers: getHeaders(req) }
     );
   }
-  const division = req.nextUrl.searchParams.get("division") || "all";
-  const inquiries = await listInquiries(division);
-  return NextResponse.json({ inquiries }, { headers: corsHeaders() });
+
+  try {
+    const inquiries = await listInquiries(division);
+    return NextResponse.json({ inquiries }, { headers: getHeaders(req) });
+  } catch {
+    return NextResponse.json(
+      { error: "Failed to load inquiries." },
+      { status: 500, headers: getHeaders(req) }
+    );
+  }
 }
 
 export async function POST(req: NextRequest) {
+  let body: unknown;
   try {
-    const body = await req.json();
-    const division = body?.division as Division;
-    const name = typeof body?.name === "string" ? body.name.trim() : "";
-    const contact = typeof body?.contact === "string" ? body.contact.trim() : "";
-    const details = typeof body?.details === "string" ? body.details.trim() : "";
-
-    if (!VALID_DIVISIONS.includes(division)) {
-      return NextResponse.json(
-        { error: "Invalid division selected." },
-        { status: 400, headers: corsHeaders() }
-      );
-    }
-    if (name.length < 2 || contact.length < 3 || details.length < 5) {
-      return NextResponse.json(
-        { error: "Please fill in your name, contact, and inquiry details." },
-        { status: 400, headers: corsHeaders() }
-      );
-    }
-
-    const inquiry = await createInquiry({ division, name, contact, details });
-    return NextResponse.json({ inquiry }, { status: 201, headers: corsHeaders() });
+    body = await req.json();
   } catch {
     return NextResponse.json(
       { error: "Invalid request payload." },
-      { status: 400, headers: corsHeaders() }
+      { status: 400, headers: getHeaders(req) }
+    );
+  }
+
+  const validation = validateCreateInquiryInput(body);
+  if (!validation.ok) {
+    return NextResponse.json(
+      { error: validation.error },
+      { status: 400, headers: getHeaders(req) }
+    );
+  }
+
+  try {
+    const inquiry = await createInquiry(validation.data);
+    return NextResponse.json(
+      { inquiry },
+      { status: 201, headers: getHeaders(req) }
+    );
+  } catch {
+    return NextResponse.json(
+      { error: "Failed to save inquiry." },
+      { status: 500, headers: getHeaders(req) }
     );
   }
 }
 
 export async function PATCH(req: NextRequest) {
-  if (!isAuthorized(req)) {
+  const authError = checkAuth(req);
+  if (authError) return authError;
+
+  let body: Record<string, unknown>;
+  try {
+    body = (await req.json()) as Record<string, unknown>;
+  } catch {
     return NextResponse.json(
-      { error: "Unauthorized" },
-      { status: 401, headers: corsHeaders() }
+      { error: "Invalid request payload." },
+      { status: 400, headers: getHeaders(req) }
     );
   }
+
+  const id = typeof body?.id === "string" ? body.id.trim() : "";
+  const status = body?.status;
+
+  if (!id || !isValidStatus(status)) {
+    return NextResponse.json(
+      { error: "Invalid inquiry ID or status." },
+      { status: 400, headers: getHeaders(req) }
+    );
+  }
+
   try {
-    const body = await req.json();
-    const id = typeof body?.id === "string" ? body.id : "";
-    const status = body?.status as InquiryStatus;
-
-    if (!id || !VALID_STATUSES.includes(status)) {
-      return NextResponse.json(
-        { error: "Invalid inquiry ID or status." },
-        { status: 400, headers: corsHeaders() }
-      );
-    }
-
     const updated = await updateInquiryStatus(id, status);
     if (!updated) {
       return NextResponse.json(
         { error: "Inquiry not found." },
-        { status: 404, headers: corsHeaders() }
+        { status: 404, headers: getHeaders(req) }
       );
     }
-    return NextResponse.json({ inquiry: updated }, { headers: corsHeaders() });
+    return NextResponse.json({ inquiry: updated }, { headers: getHeaders(req) });
   } catch {
     return NextResponse.json(
-      { error: "Invalid request payload." },
-      { status: 400, headers: corsHeaders() }
+      { error: "Failed to update inquiry." },
+      { status: 500, headers: getHeaders(req) }
     );
   }
 }
